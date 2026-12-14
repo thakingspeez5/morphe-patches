@@ -239,31 +239,33 @@ public final class LocalQueuePatch {
 
     /** Replays a previously played queue item and puts it and later history back at the front. */
     public static void playPlayed(String videoId) {
-        final Item item;
+        final List<Item> requeued;
         synchronized (LOCK) {
             load();
             int index = indexOf(played, videoId);
             if (index < 0) return;
-            item = played.get(index);
+            requeued = new ArrayList<>(played.subList(index, played.size()));
+            played.subList(index, played.size()).clear();
+            Set<String> ids = new HashSet<>();
+            for (Item queued : requeued) ids.add(queued.videoId);
+            items.removeIf(queued -> ids.contains(queued.videoId));
+            items.addAll(0, requeued);
+            while (items.size() > MAX_ITEMS) items.remove(items.size() - 1);
+            save();
         }
+
         if (!startPlayback(videoId)) {
+            synchronized (LOCK) {
+                items.removeIf(queued -> requeued.stream().anyMatch(item -> item.videoId.equals(queued.videoId)));
+                played.addAll(requeued);
+                while (played.size() > MAX_PLAYED_ITEMS) played.remove(0);
+                save();
+            }
             Utils.showSnackbarShort(str("morphe_local_queue_play_failed"));
+            notifyChanged();
             return;
         }
         lastAdvanceTime = System.currentTimeMillis();
-        synchronized (LOCK) {
-            int index = indexOf(played, videoId);
-            if (index >= 0) {
-                List<Item> requeued = new ArrayList<>(played.subList(index, played.size()));
-                played.subList(index, played.size()).clear();
-                Set<String> ids = new HashSet<>();
-                for (Item queued : requeued) ids.add(queued.videoId);
-                items.removeIf(queued -> ids.contains(queued.videoId));
-                items.addAll(0, requeued);
-                while (items.size() > MAX_ITEMS) items.remove(items.size() - 1);
-                save();
-            }
-        }
         notifyChanged();
     }
 
