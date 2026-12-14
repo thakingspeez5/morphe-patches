@@ -237,6 +237,45 @@ public final class LocalQueuePatch {
         }
     }
 
+    /** Replays a previously played queue item and puts it and later history back at the front. */
+    public static void playPlayed(String videoId) {
+        final Item item;
+        synchronized (LOCK) {
+            load();
+            int index = indexOf(played, videoId);
+            if (index < 0) return;
+            item = played.get(index);
+        }
+        if (!startPlayback(videoId)) {
+            Utils.showSnackbarShort(str("morphe_local_queue_play_failed"));
+            return;
+        }
+        lastAdvanceTime = System.currentTimeMillis();
+        synchronized (LOCK) {
+            int index = indexOf(played, videoId);
+            if (index >= 0) {
+                List<Item> requeued = new ArrayList<>(played.subList(index, played.size()));
+                played.subList(index, played.size()).clear();
+                Set<String> ids = new HashSet<>();
+                for (Item queued : requeued) ids.add(queued.videoId);
+                items.removeIf(queued -> ids.contains(queued.videoId));
+                items.addAll(0, requeued);
+                while (items.size() > MAX_ITEMS) items.remove(items.size() - 1);
+                save();
+            }
+        }
+        notifyChanged();
+    }
+
+    public static void removePlayed(String videoId) {
+        synchronized (LOCK) {
+            load();
+            if (!played.removeIf(item -> item.videoId.equals(videoId))) return;
+            save();
+        }
+        notifyChanged();
+    }
+
     /**
      * Injection point.
      *
