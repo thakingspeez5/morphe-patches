@@ -110,6 +110,7 @@ public final class LocalQueueSheet {
     private TextView clearButton;
 
     private final List<Row> rows = new ArrayList<>();
+    private final List<Row> playedRows = new ArrayList<>();
     /**
      * Videos this sheet requested the thumbnail and metadata of.
      * Failed requests are retried the next time the queue is opened.
@@ -213,26 +214,40 @@ public final class LocalQueueSheet {
         renderPending = false;
         list.removeAllViews();
         rows.clear();
+        playedRows.clear();
         nowPlayingRow = null;
 
         List<LocalQueuePatch.Item> items = LocalQueuePatch.getItems();
+        List<LocalQueuePatch.Item> played = LocalQueuePatch.getPlayed();
+        String nowPlayingId = VideoInformation.getVideoId();
+        boolean showNowPlaying = !PlayerType.getCurrent().isNoneOrHidden() && !nowPlayingId.isEmpty();
+        if (showNowPlaying) {
+            items.removeIf(item -> item.videoId.equals(nowPlayingId));
+            played.removeIf(item -> item.videoId.equals(nowPlayingId));
+        }
 
         countView.setText(items.isEmpty() ? "" : String.valueOf(items.size()));
-        clearButton.setVisibility(!items.isEmpty() ? View.VISIBLE : View.GONE);
+        clearButton.setVisibility(!items.isEmpty() || !played.isEmpty() ? View.VISIBLE : View.GONE);
 
-        String nowPlayingId = VideoInformation.getVideoId();
-        if (!PlayerType.getCurrent().isNoneOrHidden() && !nowPlayingId.isEmpty()) {
-            nowPlayingRow = buildRow(nowPlayingId, -1, null);
+        for (int i = 0, size = played.size(); i < size; i++) {
+            LocalQueuePatch.Item item = played.get(i);
+            Row row = buildRow(item.videoId, i, item, true);
+            playedRows.add(row);
+            list.addView(row.root);
+        }
+
+        if (showNowPlaying) {
+            nowPlayingRow = buildRow(nowPlayingId, -1, null, false);
             list.addView(nowPlayingRow.root);
         }
 
-        if (items.isEmpty()) {
+        if (items.isEmpty() && played.isEmpty()) {
             list.addView(createEmptyState());
         }
 
         for (int i = 0, size = items.size(); i < size; i++) {
             LocalQueuePatch.Item item = items.get(i);
-            Row row = buildRow(item.videoId, i, item);
+            Row row = buildRow(item.videoId, i, item, false);
             rows.add(row);
             list.addView(row.root);
         }
@@ -310,7 +325,7 @@ public final class LocalQueueSheet {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private Row buildRow(String videoId, int index, @Nullable LocalQueuePatch.Item item) {
+    private Row buildRow(String videoId, int index, @Nullable LocalQueuePatch.Item item, boolean played) {
         final boolean nowPlaying = item == null;
         final int rowColor = nowPlaying ? blend(backgroundColor, foregroundColor) : backgroundColor;
 
@@ -408,6 +423,18 @@ public final class LocalQueueSheet {
 
         row.bindText(item.title, item.author);
 
+        if (played) {
+            thumbnail.setAlpha(0.5f);
+            titleView.setTextColor(mutedColor);
+            foreground.addView(new View(context), new LinearLayout.LayoutParams(Dim.dp44, Dim.dp44));
+            foreground.setOnClickListener(v -> {
+                dialog.dismiss();
+                LocalQueuePatch.playPlayed(row.videoId);
+            });
+            root.configure(foreground, reveal, () -> LocalQueuePatch.removePlayed(row.videoId));
+            return row;
+        }
+
         DragHandleView handle = new DragHandleView(context, mutedColor);
         handle.setContentDescription(str("morphe_local_queue_reorder"));
         handle.setOnTouchListener((v, event) -> onHandleTouch(row, event));
@@ -439,6 +466,11 @@ public final class LocalQueueSheet {
             nowPlayingRow.bindText(nowPlayingItem.title, nowPlayingItem.author);
         }
         for (Row row : rows) {
+            if (row.videoId.equals(videoId) && row.item != null) {
+                row.bindText(row.item.title, row.item.author);
+            }
+        }
+        for (Row row : playedRows) {
             if (row.videoId.equals(videoId) && row.item != null) {
                 row.bindText(row.item.title, row.item.author);
             }
@@ -505,6 +537,11 @@ public final class LocalQueueSheet {
             nowPlayingRow.thumbnail.setImageBitmap(bitmap);
         }
         for (Row row : rows) {
+            if (row.videoId.equals(videoId)) {
+                row.thumbnail.setImageBitmap(bitmap);
+            }
+        }
+        for (Row row : playedRows) {
             if (row.videoId.equals(videoId)) {
                 row.thumbnail.setImageBitmap(bitmap);
             }
