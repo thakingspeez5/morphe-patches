@@ -426,7 +426,7 @@ public final class LocalQueueSheet {
         if (played) {
             thumbnail.setAlpha(0.5f);
             titleView.setTextColor(mutedColor);
-            foreground.addView(new View(context), new LinearLayout.LayoutParams(Dim.dp44, Dim.dp44));
+            foreground.addView(new View(context), new LinearLayout.LayoutParams(Dim.dp(44), Dim.dp(44)));
             foreground.setOnClickListener(v -> {
                 dialog.dismiss();
                 LocalQueuePatch.playPlayed(row.videoId);
