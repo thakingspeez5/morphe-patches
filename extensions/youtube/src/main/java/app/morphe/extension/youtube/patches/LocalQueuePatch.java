@@ -167,17 +167,19 @@ public final class LocalQueuePatch {
                 final int existing = indexOf(videoId);
                 final Item item;
                 if (existing >= 0) {
-                    item = items.remove(existing);
+                    item = items.get(existing);
+                    items.removeIf(queued -> queued.videoId.equals(videoId));
                 } else {
                     int playedIndex = indexOf(played, videoId);
                     if (playedIndex >= 0) {
                         item = played.remove(playedIndex);
+                        played.removeIf(playedItem -> playedItem.videoId.equals(videoId));
                     } else {
-                    if (items.size() >= MAX_ITEMS) {
-                        Utils.showSnackbarShort(str("morphe_local_queue_full"));
-                        return;
-                    }
-                    item = new Item(videoId, null, null);
+                        if (items.size() >= MAX_ITEMS) {
+                            Utils.showSnackbarShort(str("morphe_local_queue_full"));
+                            return;
+                        }
+                        item = new Item(videoId, null, null);
                     }
                 }
                 items.add(playNext ? 0 : items.size(), item);
@@ -451,7 +453,11 @@ public final class LocalQueuePatch {
                     }
                 }
                 int index = indexOf(videoId);
-                if (index >= 0) addToPlayed(items.remove(index));
+                if (index >= 0) {
+                    Item current = items.get(index);
+                    items.removeIf(item -> item.videoId.equals(videoId));
+                    addToPlayed(current);
+                }
                 save();
             }
         } catch (Exception ex) {
@@ -499,6 +505,7 @@ public final class LocalQueuePatch {
                 JSONObject object = array.getJSONObject(i);
                 String videoId = object.optString("id");
                 if (videoId.isEmpty()) continue;
+                if (indexOf(destination, videoId) >= 0) continue;
                 String title = object.optString("title");
                 String author = object.optString("author");
                 destination.add(new Item(videoId, title.isEmpty() ? null : title, author.isEmpty() ? null : author));
