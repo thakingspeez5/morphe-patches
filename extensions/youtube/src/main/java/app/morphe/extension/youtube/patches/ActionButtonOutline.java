@@ -57,12 +57,24 @@ final class ActionButtonOutline extends ViewOutlineProvider implements View.OnAt
         radius = shape.radius(h);
         // Download can reserve asymmetric space for its removed text label.
         // Center the native icon in the new outline without replacing its drawable.
-        View child = !wide && button instanceof ViewGroup group && group.getChildCount() == 1
-                && group.getChildAt(0) instanceof ImageView ? group.getChildAt(0) : null;
+        View child = null;
+        if (!wide && button instanceof ViewGroup group && group.getChildCount() == 1) {
+            View candidate = group.getChildAt(0);
+            if (candidate instanceof ImageView || hasSingleRenderNextImage(candidate)) {
+                child = candidate;
+            }
+        }
         icon = new WeakReference<>(child);
         originalIconTranslation = child == null ? 0 : child.getTranslationX();
-        centeredIconTranslation = child == null ? 0
-                : ActionButtonGeometry.centerIcon(w, child.getLeft(), child.getWidth());
+        if (child instanceof ImageView) {
+            centeredIconTranslation = ActionButtonGeometry.centerIcon(w, child.getLeft(), child.getWidth());
+        } else if (child != null) {
+            var image = RenderNextElementsPatch.getDrawnImages(child).get(0);
+            centeredIconTranslation = ActionButtonGeometry.centerIcon(w,
+                    child.getLeft() + image.bounds().left, image.bounds().width());
+        } else {
+            centeredIconTranslation = 0;
+        }
         if (child != null) {
             child.setTranslationX(centeredIconTranslation);
             child.addOnAttachStateChangeListener(this);
@@ -210,12 +222,14 @@ final class ActionButtonOutline extends ViewOutlineProvider implements View.OnAt
             restore(button);
             int width = button.getWidth();
             int height = button.getHeight();
+            boolean renderNextImage = group.getChildCount() == 1 && hasSingleRenderNextImage(group.getChildAt(0));
+            boolean renderedImage = group.getChildCount() == 0 && button.isClickable()
+                    && hasSingleRenderNextImage(button);
             if (height >= Dim.dp(24) && height <= Dim.dp(48)
-                    && width >= height && width <= height * 3 / 2
+                    && width >= height && width <= height * (renderNextImage ? 3f : 1.5f)
                     && ElementHostsPatch.getTexts(button).stream().allMatch(text -> text == null || text.toString().isBlank())
                     && ((group.getChildCount() == 1 && group.getChildAt(0) instanceof ImageView)
-                        || (group.getChildCount() == 0 && button.isClickable()
-                            && RenderNextElementsPatch.getDrawnImages(button).size() == 1))) {
+                        || renderNextImage || renderedImage)) {
                 var outline = new ActionButtonOutline(button, shape, false, false);
                 applied.put(button, outline);
                 button.setOutlineProvider(outline);
@@ -226,5 +240,9 @@ final class ActionButtonOutline extends ViewOutlineProvider implements View.OnAt
             button = group.getChildAt(0);
         }
         return 0;
+    }
+
+    private static boolean hasSingleRenderNextImage(View view) {
+        return RenderNextElementsPatch.getDrawnImages(view).size() == 1;
     }
 }

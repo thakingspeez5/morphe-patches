@@ -62,6 +62,8 @@ final class ActionButtonSpacing {
     // Main thread only. RenderNext can move a node without laying it out again.
     private static final Map<RecyclerView, Boolean> pending = new WeakHashMap<>();
     private static final Map<View, Float> shifts = new WeakHashMap<>();
+    /** RenderNext cells may not have the native accessibility tags used to identify Like/Dislike. */
+    private static final Map<View, Boolean> renderNextRatings = new WeakHashMap<>();
     private static final Map<byte[], List<VideoActionBarItem>> rows = new WeakHashMap<>();
 
     private static void restore(View child) {
@@ -222,9 +224,9 @@ final class ActionButtonSpacing {
     }
 
     private static int applyShape(View cell) {
-        if (hasRating(cell, 0)) {
+        if (hasRating(cell, 0) || Boolean.TRUE.equals(renderNextRatings.get(cell))) {
             View container = ratingContainer(cell, 0);
-            if (container != null) ActionButtonOutline.applyWide(container, RATING_SHAPE, false);
+            ActionButtonOutline.applyWide(container != null ? container : cell, RATING_SHAPE, false);
             return 0;
         }
         return ActionButtonOutline.apply(cell, SHAPE);
@@ -282,39 +284,54 @@ final class ActionButtonSpacing {
 
     private static void updateNodes(ViewGroup group, List<VideoActionBarItem> actions, int depth) {
         List<View> buttons = new ArrayList<>();
+        final boolean orderedRow = isOrderedActionRow(group, actions);
         for (int i = 0; i < group.getChildCount(); i++) {
             if (!(group.getChildAt(i) instanceof ViewGroup child)) continue;
             restore(child);
-            final int index = ActionButtonGeometry.indexOf(RenderNextElementsPatch.getElementKeyPath(child));
+            renderNextRatings.remove(child);
+            int index = ActionButtonGeometry.indexOf(RenderNextElementsPatch.getElementKeyPath(child));
             if (index < 0 || index >= actions.size()) {
-                if (depth < MAX_DEPTH) updateNodes(child, actions, depth + 1);
-                continue;
+                if (orderedRow) {
+                    // Some supported RenderNext versions omit the node key path. A complete,
+                    // non-overlapping action row still maps one-to-one to the protobuf actions.
+                    index = i;
+                } else {
+                    if (depth < MAX_DEPTH) updateNodes(child, actions, depth + 1);
+                    continue;
+                }
             }
             var item = actions.get(index).getContent();
             if (item.hasSubscribeButton()) continue;
+            if (item.hasLikeDislikeButtons()) renderNextRatings.put(child, true);
             if (COMPACT || SHAPE_BUTTONS) buttons.add(child);
             if (ICONS_ONLY && (item.hasDownloadButton() || item.hasClipButton() || item.hasSaveButton()
                     || item.hasOverflow() || (item.hasButton() && !item.getButton().getIconName().isEmpty()))) {
                 hideExternalLabel(child, 0);
             }
         }
-        if ((COMPACT || SHAPE_BUTTONS) && buttons.isEmpty()
-                && group.getChildCount() == actions.size() && actions.size() >= 2 && group.getHeight() <= Dim.dp(64)) {
-            // Some versions omit the node key paths. Only accept a complete horizontal
-            // row of action cells, never a nested pair of Like and Dislike controls.
-            boolean rtl = ViewDirection.isRightToLeft(group);
-            for (int i = 0; i < actions.size(); i++) {
-                View cell = group.getChildAt(i);
-                if (!(cell instanceof ViewGroup) || cell.getWidth() < MIN_WIDTH
-                        || cell.getHeight() < MIN_WIDTH || cell.getVisibility() != View.VISIBLE) return;
-                if (i > 0) {
-                    View previous = group.getChildAt(i - 1);
-                    if (rtl ? previous.getLeft() < cell.getRight() : previous.getRight() > cell.getLeft()) return;
-                }
-                if (!actions.get(i).getContent().hasSubscribeButton()) buttons.add(cell);
+        if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(group));
+    }
+
+    /**
+     * Some RenderNext builds omit action node paths. Use list order only when the whole protobuf
+     * row is present as a single horizontal group, so nested Like/Dislike controls are not indexed
+     * as separate actions.
+     */
+    private static boolean isOrderedActionRow(ViewGroup group, List<VideoActionBarItem> actions) {
+        if (group.getChildCount() != actions.size() || actions.size() < 2 || group.getHeight() > Dim.dp(64)) {
+            return false;
+        }
+        boolean rtl = ViewDirection.isRightToLeft(group);
+        for (int i = 0; i < actions.size(); i++) {
+            View cell = group.getChildAt(i);
+            if (!(cell instanceof ViewGroup) || cell.getWidth() < MIN_WIDTH
+                    || cell.getHeight() < MIN_WIDTH || cell.getVisibility() != View.VISIBLE) return false;
+            if (i > 0) {
+                View previous = group.getChildAt(i - 1);
+                if (rtl ? previous.getLeft() < cell.getRight() : previous.getRight() > cell.getLeft()) return false;
             }
         }
-        if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(group));
+        return true;
     }
 
     private static void hideExternalLabel(ViewGroup view, int depth) {
